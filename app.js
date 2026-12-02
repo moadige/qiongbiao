@@ -100,6 +100,7 @@ function renderList(list) {
       <a class="title" href="${esc(n.detail_url)}" target="_blank" rel="noopener">${esc(n.title)}</a>
       ${n.project_name ? `<div class="pname">📋 ${esc(n.project_name)}</div>` : ''}
       <div class="tags">
+        ${n.trade_type && n.trade_type !== '政府采购' ? `<span class="tag army">${esc(n.trade_type)}</span>` : ''}
         ${n.region ? `<span class="tag region">${esc(n.region)}</span>` : ''}
         ${n.notice_type ? `<span class="tag type">${esc(n.notice_type)}</span>` : ''}
         ${n.winner ? `<span class="tag winner">${esc(n.winner)}</span>` : ''}
