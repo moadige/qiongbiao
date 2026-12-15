@@ -1,8 +1,11 @@
 'use strict';
 
-// 纯静态版：数据从 notices.json 读取，筛选/分页全在客户端
+// 纯静态版：数据按月拆分，默认加载最新月，历史按月按需加载
 let allData = [];
 let state = { page: 1, pageSize: 20, keyword: '', region: '', notice_type: '', total: 0 };
+let monthIndex = [];        // 升序月份列表，如 ['2026-10','2026-11','2026-12']
+let loadedMonths = new Set();
+let loadingMore = false;
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -34,29 +37,38 @@ function esc(s) {
   }[c]));
 }
 
-// 加载数据
+// 加载数据：先索引（全局统计），再默认加载最新月
 async function load() {
   try {
-    const resp = await fetch('notices.json');
-    allData = await resp.json();
-    buildStats();
+    const idxResp = await fetch('notices-index.json');
+    const idx = await idxResp.json();
+    monthIndex = idx.months.map(m => m.ym);
+    buildStatsFromIndex(idx);
+    const latest = monthIndex[monthIndex.length - 1];
+    await loadMonth(latest);
     buildFilters();
     applyFilters();
+    updateLoadMore();
   } catch (e) {
     $('#list').innerHTML = '<div class="empty">数据加载失败</div>';
   }
 }
 
-function buildStats() {
-  const regions = new Set(allData.map(d => d.region).filter(Boolean));
-  const winners = new Set(allData.map(d => d.winner).filter(Boolean));
-  const amountSum = allData.reduce((s, d) => s + (d.amount || 0), 0);
-  $('#stat-total').textContent = allData.length;
-  $('#stat-regions').textContent = regions.size;
-  $('#stat-winners').textContent = winners.size;
-  $('#stat-amount').textContent = amountSum >= 100000000
-    ? (amountSum / 100000000).toFixed(1) + ' 亿'
-    : (amountSum / 10000).toFixed(0) + ' 万';
+function buildStatsFromIndex(idx) {
+  $('#stat-total').textContent = idx.total;
+  $('#stat-regions').textContent = idx.regions;
+  $('#stat-winners').textContent = idx.winners;
+  $('#stat-amount').textContent = idx.amountSum >= 100000000
+    ? (idx.amountSum / 100000000).toFixed(1) + ' 亿'
+    : (idx.amountSum / 10000).toFixed(0) + ' 万';
+}
+
+async function loadMonth(ym) {
+  if (loadedMonths.has(ym)) return;
+  const resp = await fetch(`notices-${ym}.json`);
+  const data = await resp.json();
+  allData = allData.concat(data);
+  loadedMonths.add(ym);
 }
 
 function buildFilters() {
@@ -66,17 +78,23 @@ function buildFilters() {
     return Object.entries(m).sort((a, b) => b[1] - a[1]);
   };
   const rSel = $('#region');
+  const rPrev = state.region;
+  rSel.innerHTML = '<option value="">全部地区</option>';
   count('region').forEach(([v, c]) => {
     const o = document.createElement('option');
     o.value = v; o.textContent = `${v} (${c})`;
     rSel.appendChild(o);
   });
+  if (rPrev) rSel.value = rPrev;
   const tSel = $('#notice-type');
+  const tPrev = state.notice_type;
+  tSel.innerHTML = '<option value="">全部类型</option>';
   count('notice_type').forEach(([v, c]) => {
     const o = document.createElement('option');
     o.value = v; o.textContent = `${v} (${c})`;
     tSel.appendChild(o);
   });
+  if (tPrev) tSel.value = tPrev;
 }
 
 function applyFilters() {
@@ -118,11 +136,44 @@ function renderPager() {
   const totalPages = Math.max(1, Math.ceil(state.total / state.pageSize));
   $('#pager').innerHTML = `
     <button id="prev" ${state.page <= 1 ? 'disabled' : ''}>上一页</button>
-    <span class="info">${state.page} / ${totalPages} · 共 ${state.total} 条</span>
+    <span class="info">${state.page} / ${totalPages} · 已加载 ${state.total} 条</span>
     <button id="next" ${state.page >= totalPages ? 'disabled' : ''}>下一页</button>
   `;
   $('#prev')?.addEventListener('click', () => { state.page--; applyFilters(); window.scrollTo(0, 0); });
   $('#next')?.addEventListener('click', () => { state.page++; applyFilters(); window.scrollTo(0, 0); });
+}
+
+// 加载更早的月份
+async function loadEarlier() {
+  const earliest = monthIndex.find(ym => loadedMonths.has(ym));
+  const ei = monthIndex.indexOf(earliest);
+  if (ei <= 0 || loadingMore) return;
+  loadingMore = true;
+  const btn = $('#load-more');
+  btn.textContent = '加载中…';
+  try {
+    await loadMonth(monthIndex[ei - 1]);
+    buildFilters();
+    applyFilters();
+    updateLoadMore();
+  } catch (e) {
+    btn.textContent = '加载失败，点击重试';
+  } finally {
+    loadingMore = false;
+  }
+}
+
+function updateLoadMore() {
+  const earliest = monthIndex.find(ym => loadedMonths.has(ym));
+  const ei = monthIndex.indexOf(earliest);
+  const wrap = $('#load-more-wrap');
+  const btn = $('#load-more');
+  if (ei <= 0) {
+    wrap.style.display = 'none';
+  } else {
+    wrap.style.display = 'block';
+    btn.textContent = `加载更早数据（${monthIndex[ei - 1]}）`;
+  }
 }
 
 // 搜索防抖
@@ -142,5 +193,6 @@ $('#region').addEventListener('change', (e) => {
 $('#notice-type').addEventListener('change', (e) => {
   state.notice_type = e.target.value; state.page = 1; applyFilters();
 });
+$('#load-more').addEventListener('click', loadEarlier);
 
 load();
