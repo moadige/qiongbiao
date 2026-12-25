@@ -110,6 +110,7 @@ body {
 .tag.winner { background: #fdeef0; color: #d64550; }
 .tag.army { background: #e6f0e6; color: #2e7d32; }
 .tag.enterprise { background: #fff7e6; color: #d48806; }
+.tag.dingan { background: #e8f0fe; color: #1a56db; }
 
 .card .meta {
   margin-top: 10px;
